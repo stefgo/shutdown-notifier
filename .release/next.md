@@ -15,3 +15,7 @@ No change to the notifier itself.
 Releases are now produced by the release workflow all stefgo projects share. A version can be
 tried as a beta from `dev` before it is released, and every release is described here by hand,
 above the list of commits.
+
+### Dependency updates
+
+- `node` image 22 → 26
