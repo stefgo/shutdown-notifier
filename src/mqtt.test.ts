@@ -22,8 +22,10 @@ async function broker(answers: (Buffer | Buffer[] | null)[]) {
     const received: Buffer[] = [];
     const server = net.createServer((socket) => {
         socket.on("error", () => {});
+        // A socket without an encoding hands out Buffers; from @types/node 26 on the
+        // type also allows a string, which only setEncoding brings.
         socket.on("data", (chunk) => {
-            received.push(chunk);
+            received.push(Buffer.from(chunk));
             const answer = answers.shift();
             for (const piece of Array.isArray(answer) ? answer : answer ? [answer] : []) socket.write(piece);
         });

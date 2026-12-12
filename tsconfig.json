@@ -8,7 +8,10 @@
         "esModuleInterop": true,
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
-        "rootDir": "./src"
+        "rootDir": "./src",
+        // Named, not found: from TypeScript 6 on, @types packages are only loaded
+        // when they are listed here.
+        "types": ["node"]
     },
     "include": ["src/**/*"]
 }
