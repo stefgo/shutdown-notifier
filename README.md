@@ -361,7 +361,9 @@ version through the tags a branch contains, and refuses a release whose beta it 
 | Build Images | [build.yml](.github/workflows/build.yml) | Builds the image on a push to `main` or `dev` and for a release tag, starts it, and tags it only when it reported a shutdown. |
 | Create Release | [release.yml](.github/workflows/release.yml) | Started by hand on `main` (a release) or `dev` (a beta): takes the version from the commits since the last tag or from the step chosen, writes `CHANGELOG.md`, tags, and has the image built. The workflow itself is shared, see [release-workflows](https://github.com/stefgo/release-workflows). |
 | Prune Registry | [cleanup-packages.yml](.github/workflows/cleanup-packages.yml) | Nightly: removes old `sha-*` images and what a failed build left behind. |
-| Merge Dependency Updates | [dependabot-auto-merge.yml](.github/workflows/dependabot-auto-merge.yml) | Merges Dependabot's monthly update of the actions once its checks are green. |
+
+Dependency updates come from the shared Renovate runner in
+[renovate-config](https://github.com/stefgo/renovate-config) (config: [.github/renovate.json5](.github/renovate.json5)), as pull requests against `dev`.
 
 The template language is not part of this repository: it is
 [`@stefgo/js-template-engine`](https://github.com/stefgo/js-template-engine), and a change to

@@ -1,0 +1,18 @@
+{
+  // Updates of the actions, the toolchain and the images, security updates and
+  // a lock file refresh every Monday, merged once the checks are green. See
+  // https://github.com/stefgo/renovate-config.
+  extends: ["github>stefgo/renovate-config"],
+  // dev, not main. ci.yml runs on the pull request, but only build.yml exercises
+  // the image and the actions it uses, and it runs after a merge. Landing an
+  // update on dev means the developer image is the one that breaks, and its
+  // smoke test says so. dev goes on to main by hand, as before.
+  baseBranchPatterns: ["dev"],
+  packageRules: [
+    {
+      description: "The template engine is the one runtime dependency and pinned to an exact version: a new release changes the template language, so it is proposed, but merged by hand.",
+      matchPackageNames: ["@stefgo/js-template-engine"],
+      automerge: false,
+    },
+  ],
+}
