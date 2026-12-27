@@ -154,7 +154,13 @@ export function publishMqtt(connection: MqttConnection, message: MqttMessage): P
         const publish = publishPacket(message);
 
         const socket = target.secure
-            ? tls.connect({ host: target.host, port: target.port })
+            ? tls.connect({
+                  host: target.host,
+                  port: target.port,
+                  // Node sends no server name of its own accord, and a broker or a proxy with
+                  // several certificates picks by it. An address is not allowed as one.
+                  servername: net.isIP(target.host) ? undefined : target.host,
+              })
             : net.connect({ host: target.host, port: target.port });
         let received: Buffer = Buffer.alloc(0);
         let ended = false;

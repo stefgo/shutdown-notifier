@@ -96,6 +96,8 @@ nothing is sent.
   the delivery is tried again after 1, 5, 15 and 30 s and then every minute -- until the
   shutdown is there, for a cancellation for 24 h, or until a newer event takes its place.
   Any other answer is final.
+- A redirect is a failure too and not followed: most of them would lose the body on the way.
+  Set the URL it redirects to; `--test` shows it.
 - A target that takes a notification but answers too late gets it again. `event.id` is the
   same in every attempt.
 - What arrives late reads as it did when the event happened: `event.remaining` counts from
@@ -136,7 +138,8 @@ or instead of it. The two do not wait for each other.
   topic: `mosquitto_pub -t '<topic>' -r -n`.
 - The notifier speaks MQTT 3.1.1 over TCP or TLS and connects for each message: connect,
   publish, disconnect. There is no MQTT over WebSocket and no QoS 2.
-- `mqtts://` checks the broker's certificate. For one signed by a CA of your own, hand Node
+- `mqtts://` checks the broker's certificate and sends the host name from the URL, so a broker
+  or a proxy with several certificates picks the right one. For one signed by a CA of your own, hand Node
   the CA with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`.
 - When the broker cannot be reached, does not answer in time or says it is unavailable, the
   message is tried again just like the webhook, see [Delivery](#delivery). A refused login is

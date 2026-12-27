@@ -10,6 +10,8 @@ export interface Delivery {
     status: number | null;
     error: string | null;
     response: string | null;
+    /** Where a target that redirects points to. Not for the log: it may carry a token. */
+    location?: string | null;
 }
 
 export interface NotifyRequest {
@@ -65,8 +67,20 @@ export class Notifier {
                 method: "POST",
                 headers: request.headers,
                 body: JSON.stringify(request.body),
+                // Followed, a 301 or 302 turns the POST into a GET without a body, and whatever
+                // answers that would count as delivered.
+                redirect: "manual",
                 signal: AbortSignal.timeout(this.options.timeoutMs),
             });
+            if (response.status >= 300 && response.status < 400) {
+                await response.body?.cancel().catch(() => {});
+                return {
+                    status: response.status,
+                    error: `HTTP ${response.status}: the target redirects, set the URL it redirects to`,
+                    response: null,
+                    location: response.headers.get("location"),
+                };
+            }
             const text = (await response.text().catch(() => "")).slice(0, RESPONSE_PREVIEW_CHARS);
             return {
                 status: response.status,

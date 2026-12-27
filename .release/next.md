@@ -25,6 +25,14 @@ When the container stops, what is undelivered gets one last attempt. Set
 `event.wallMessage` carried the text the way systemd escapes it, such as
 `Back\x20at\x209`. It is now the text that was typed, umlauts and quotes included.
 
+### Redirects and TLS
+
+**Check your webhook URL if it redirects.** A redirect is now an error instead of being followed.
+With 301 and 302 the notification arrived empty and was still logged as sent; 307 and 308 did
+work and need the final URL now. `--test` shows where the target redirects to.
+
+`mqtts://` now sends the host name, which brokers and proxies with several certificates need.
+
 ### Releases
 
 Releases are now produced by the release workflow all stefgo projects share. A version can be

@@ -1,3 +1,5 @@
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import { Notifier, type NotifierOptions } from "./delivery.js";
 import { sampleEvent } from "./events.js";
@@ -92,6 +94,29 @@ describe("Notifier", () => {
         notifier.notify(EVENT);
         await notifier.idle();
         expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it.each([301, 302, 307, 308])("takes a redirect (%i) for a failure and does not follow it", async (status) => {
+        const requests: string[] = [];
+        const server = http.createServer((request, response) => {
+            requests.push(`${request.method} ${request.url}`);
+            if (request.url === "/login") return response.end("Welcome");
+            response.writeHead(status, { location: "/login" }).end("Redirecting to /login");
+        });
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        try {
+            const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
+            const { notifier } = setup([], { url, fetch });
+            expect(await notifier.send(notifier.render(EVENT))).toEqual({
+                status,
+                error: `HTTP ${status}: the target redirects, set the URL it redirects to`,
+                response: null,
+                location: "/login",
+            });
+            expect(requests).toEqual(["POST /hook"]);
+        } finally {
+            server.close();
+        }
     });
 
     it("reports an attempt with the status and the start of the answer", async () => {

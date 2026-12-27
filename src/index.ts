@@ -92,6 +92,7 @@ async function test(notifier: Notifier, config: Config, kind: EventKind): Promis
     const delivery = await notifier.send(request);
     if (delivery.error !== null) {
         console.error(`Not delivered: ${delivery.error}${delivery.response ? `\n${delivery.response}` : ""}`);
+        if (delivery.location) console.error(`It redirects to ${delivery.location}`);
         return false;
     }
     console.error(`Delivered: HTTP ${delivery.status}`);
