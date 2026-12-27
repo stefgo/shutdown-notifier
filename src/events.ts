@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { MAX_RETRY_MS } from "./retryQueue.js";
 import type { ShutdownState } from "./shutdownState.js";
 
 export const EVENT_KINDS = ["shutdown.scheduled", "shutdown.reminder", "shutdown.cancelled"] as const;
@@ -12,6 +13,11 @@ export interface ShutdownEvent {
     occurredAt: Date;
     /** The schedule the event is about. Nothing is scheduled any more after a cancellation. */
     state: ShutdownState;
+}
+
+/** When there is no point in reporting an event any more: the shutdown it announces is there. */
+export function deliverUntil(event: ShutdownEvent): number {
+    return event.state.scheduledAt?.getTime() ?? event.occurredAt.getTime() + MAX_RETRY_MS;
 }
 
 /** What a template can read. Documented field by field in the README. */

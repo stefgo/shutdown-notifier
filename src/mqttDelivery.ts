@@ -1,14 +1,8 @@
-import { RETRY_DELAYS_MS, wait } from "./delivery.js";
-import { buildContext, type ShutdownEvent } from "./events.js";
+import { buildContext, deliverUntil, type ShutdownEvent } from "./events.js";
 import { logger } from "./logger.js";
 import { MqttError, publishMqtt } from "./mqtt.js";
+import { RetryQueue, type Attempt } from "./retryQueue.js";
 import { renderTemplate, renderTemplateText } from "./template.js";
-
-export interface MqttDelivery {
-    error: string | null;
-    /** Whether a failed attempt is worth another one. */
-    retryable: boolean;
-}
 
 export interface MqttRequest {
     topic: string;
@@ -42,10 +36,11 @@ export function topicError(topic: string): string | null {
 
 /** Renders the template for an event and publishes the result to the broker. */
 export class MqttNotifier {
-    /** Messages are published one after another, so the broker sees events in their order. */
-    private tail: Promise<void> = Promise.resolve();
+    private readonly queue: RetryQueue;
 
-    constructor(private readonly options: MqttNotifierOptions) {}
+    constructor(private readonly options: MqttNotifierOptions) {
+        this.queue = new RetryQueue(options.retryDelaysMs);
+    }
 
     /** Renders one message. Throws on a template that does not compile -- start-up should have caught it. */
     render(event: ShutdownEvent): MqttRequest {
@@ -57,7 +52,7 @@ export class MqttNotifier {
     }
 
     /** One attempt. */
-    async send(request: MqttRequest): Promise<MqttDelivery> {
+    async send(request: MqttRequest): Promise<Attempt> {
         const { url, clientId, username, password, timeoutMs, qos, retain } = this.options;
         try {
             await (this.options.publish ?? publishMqtt)(
@@ -78,14 +73,19 @@ export class MqttNotifier {
 
     /** Hands an event over and returns at once; the publishing, retries included, runs behind it. */
     notify(event: ShutdownEvent): void {
-        this.tail = this.tail
-            .then(() => this.deliver(event))
-            .catch((err) => logger.error("MQTT publish threw", { reason: (err as Error).message }));
+        this.deliver(event).catch((err) =>
+            logger.error("MQTT publish threw", { reason: (err as Error).message }),
+        );
     }
 
     /** Resolves once every message handed over so far has been published or given up. */
     idle(): Promise<void> {
-        return this.tail;
+        return this.queue.idle();
+    }
+
+    /** Ends the retries: what is still unpublished gets one last attempt. */
+    stop(): void {
+        this.queue.stop();
     }
 
     private async deliver(event: ShutdownEvent): Promise<void> {
@@ -105,16 +105,15 @@ export class MqttNotifier {
             return;
         }
 
-        let delivery = await this.send(request);
-        for (const delay of this.options.retryDelaysMs ?? RETRY_DELAYS_MS) {
-            if (delivery.error === null || !delivery.retryable) break;
-            await wait(delay);
-            delivery = await this.send(request);
-        }
+        const { error, gaveUp } = await this.queue.push({
+            attempt: () => this.send(request),
+            until: deliverUntil(event),
+            onRetry: (reason) => logger.warn("MQTT publish failed, trying again", { kind: event.kind, reason }),
+        });
 
         // Logged without the broker: its URL and the credentials stay out of the log.
-        if (delivery.error !== null) {
-            logger.warn("MQTT publish failed", { kind: event.kind, reason: delivery.error });
+        if (error !== null) {
+            logger.warn("MQTT publish failed", { kind: event.kind, reason: error, gaveUp });
         } else {
             logger.info("MQTT message published", { kind: event.kind, topic: request.topic });
         }

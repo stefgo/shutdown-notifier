@@ -1,9 +1,7 @@
-import { buildContext, type ShutdownEvent } from "./events.js";
+import { buildContext, deliverUntil, type ShutdownEvent } from "./events.js";
 import { logger } from "./logger.js";
+import { RetryQueue } from "./retryQueue.js";
 import { renderTemplate, renderTemplateText } from "./template.js";
-
-/** The waits before the second and the third attempt. */
-export const RETRY_DELAYS_MS = [1_000, 5_000];
 
 /** How much of a target's answer is kept, to show why it refused. */
 const RESPONSE_PREVIEW_CHARS = 500;
@@ -38,14 +36,13 @@ function retryable(delivery: Delivery): boolean {
     return delivery.status === null || delivery.status >= 500 || delivery.status === 429;
 }
 
-export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Renders the template for an event and posts the result to the target. */
 export class Notifier {
-    /** Deliveries run one after another, so the target sees events in their order. */
-    private tail: Promise<void> = Promise.resolve();
+    private readonly queue: RetryQueue;
 
-    constructor(private readonly options: NotifierOptions) {}
+    constructor(private readonly options: NotifierOptions) {
+        this.queue = new RetryQueue(options.retryDelaysMs);
+    }
 
     /** Renders one delivery. Throws on a template that does not compile -- start-up should have caught it. */
     render(event: ShutdownEvent): NotifyRequest {
@@ -91,14 +88,19 @@ export class Notifier {
 
     /** Hands an event over and returns at once; the delivery, retries included, runs behind it. */
     notify(event: ShutdownEvent): void {
-        this.tail = this.tail
-            .then(() => this.deliver(event))
-            .catch((err) => logger.error("Notification threw", { reason: (err as Error).message }));
+        this.deliver(event).catch((err) =>
+            logger.error("Notification threw", { reason: (err as Error).message }),
+        );
     }
 
     /** Resolves once every delivery handed over so far has ended. */
     idle(): Promise<void> {
-        return this.tail;
+        return this.queue.idle();
+    }
+
+    /** Ends the retries: what is still undelivered gets one last attempt. */
+    stop(): void {
+        this.queue.stop();
     }
 
     private async deliver(event: ShutdownEvent): Promise<void> {
@@ -117,22 +119,26 @@ export class Notifier {
             return;
         }
 
-        let delivery = await this.send(request);
-        for (const delay of this.options.retryDelaysMs ?? RETRY_DELAYS_MS) {
-            if (delivery.error === null || !retryable(delivery)) break;
-            await wait(delay);
-            delivery = await this.send(request);
-        }
+        let delivery: Delivery | undefined;
+        const { error, gaveUp } = await this.queue.push({
+            attempt: async () => {
+                delivery = await this.send(request);
+                return { error: delivery.error, retryable: retryable(delivery) };
+            },
+            until: deliverUntil(event),
+            onRetry: (reason) => logger.warn("Notification failed, trying again", { kind: event.kind, reason }),
+        });
 
         // Logged without the request: its URL and headers are where a token would be.
-        if (delivery.error !== null) {
+        if (error !== null) {
             logger.warn("Notification failed", {
                 kind: event.kind,
-                reason: delivery.error,
-                response: delivery.response,
+                reason: error,
+                response: delivery?.response ?? null,
+                gaveUp,
             });
         } else {
-            logger.info("Notification sent", { kind: event.kind, status: delivery.status });
+            logger.info("Notification sent", { kind: event.kind, status: delivery?.status ?? null });
         }
     }
 }

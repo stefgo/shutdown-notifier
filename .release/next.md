@@ -10,7 +10,17 @@ dev keeps the text; the stable release from main empties this file again.
 Nothing inside an HTML comment is published.
 -->
 
-No change to the notifier itself.
+### Notifications outlast an outage
+
+A notification was given up after three attempts, some six seconds in: a broker or a webhook
+that was just restarting cost it for good. It is now tried until the shutdown is there, a
+cancellation for 24 hours, or until a newer event takes its place. A target that takes a
+notification but answers too late may get it twice, with the same `event.id`.
+
+When the container stops, what is undelivered gets one last attempt. Set
+`stop_grace_period: 30s` in your compose file to leave time for it.
+
+### Releases
 
 Releases are now produced by the release workflow all stefgo projects share. A version can be
 tried as a beta from `dev` before it is released, and every release is described here by hand,

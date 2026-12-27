@@ -30,6 +30,7 @@ services:
   shutdown-notifier:
     image: ghcr.io/stefgo/shutdown-notifier:latest
     restart: unless-stopped
+    stop_grace_period: 30s
     environment:
       - TZ=Europe/Berlin
       - SHUTDOWN_HTTP_URL=https://hooks.example.net/shutdown
@@ -92,10 +93,19 @@ nothing is sent.
 
 - `POST` with `Content-Type: application/json` and the headers you configured.
 - Per attempt the timeout applies. When nothing answers, or the target answers 5xx or 429,
-  the delivery is tried twice more, after 1 s and 5 s.
+  the delivery is tried again after 1, 5, 15 and 30 s and then every minute -- until the
+  shutdown is there, for a cancellation for 24 h, or until a newer event takes its place.
+  Any other answer is final.
+- A target that takes a notification but answers too late gets it again. `event.id` is the
+  same in every attempt.
+- What arrives late reads as it did when the event happened: `event.remaining` counts from
+  then, `event.scheduledAt` is right at any time.
 - Events are sent in the order they happened.
 - A failure is logged with its reason, never with the URL or the headers.
-- On `SIGTERM` a delivery under way is finished before the process ends.
+- On `SIGTERM` an undelivered notification gets one last attempt before the process ends. Give
+  the container the time for it, `stop_grace_period: 30s`: Docker's own 10 s are no more than
+  one attempt may take. Nothing is kept on disk -- after a restart a schedule that still
+  stands is reported again, a cancellation is not.
 
 ## MQTT
 
@@ -129,7 +139,8 @@ or instead of it. The two do not wait for each other.
 - `mqtts://` checks the broker's certificate. For one signed by a CA of your own, hand Node
   the CA with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`.
 - When the broker cannot be reached, does not answer in time or says it is unavailable, the
-  message is tried twice more, after 1 s and 5 s. A refused login is not tried again.
+  message is tried again just like the webhook, see [Delivery](#delivery). A refused login is
+  not tried again.
 - Messages are published in the order the events happened. A failure is logged with its
   reason, never with the URL or the credentials.
 

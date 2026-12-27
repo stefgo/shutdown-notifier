@@ -140,10 +140,12 @@ async function main(args: string[]): Promise<void> {
     });
     monitor.start();
 
-    // Stops watching and lets a delivery under way finish; the process ends with it.
+    // Stops watching and gives what is undelivered one last attempt; the process ends with it.
     const shutdown = (signal: string) => {
         logger.info(`${signal} received, stopping`);
         monitor.stop();
+        notifier.stop();
+        mqtt?.stop();
     };
     process.once("SIGTERM", () => shutdown("SIGTERM"));
     process.once("SIGINT", () => shutdown("SIGINT"));

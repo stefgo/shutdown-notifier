@@ -6,7 +6,8 @@ import { MqttNotifier, topicError, type MqttNotifierOptions } from "./mqttDelive
 
 logger.setLevel("error");
 
-const EVENT = sampleEvent("shutdown.scheduled", new Date("2026-10-05T20:00:00.000Z"));
+// Now, not a fixed day: a shutdown that has passed is not tried again.
+const EVENT = sampleEvent("shutdown.scheduled");
 
 /** A notifier whose broker fails with the errors listed, one per attempt, and then accepts. */
 function setup(failures: Error[], over: Partial<MqttNotifierOptions> = {}) {
@@ -62,16 +63,16 @@ describe("MqttNotifier", () => {
         expect(publishMock.mock.calls[0][1].payload).toBe("shutdown.scheduled");
     });
 
-    it("tries again when the broker could not be reached, and gives up after the third attempt", async () => {
+    it("tries again when the broker could not be reached, for longer than three attempts", async () => {
         const once = setup([new MqttError("connect ECONNREFUSED", true)]);
         once.notifier.notify(EVENT);
         await once.notifier.idle();
         expect(once.publishMock).toHaveBeenCalledTimes(2);
 
-        const always = setup([1, 2, 3, 4].map(() => new MqttError("connect ECONNREFUSED", true)));
-        always.notifier.notify(EVENT);
-        await always.notifier.idle();
-        expect(always.publishMock).toHaveBeenCalledTimes(3);
+        const longer = setup([1, 2, 3, 4].map(() => new MqttError("connect ECONNREFUSED", true)));
+        longer.notifier.notify(EVENT);
+        await longer.notifier.idle();
+        expect(longer.publishMock).toHaveBeenCalledTimes(5);
     });
 
     it("does not try again what the broker refused", async () => {
@@ -88,12 +89,11 @@ describe("MqttNotifier", () => {
     });
 
     it("publishes the events in their order", async () => {
-        const { notifier, publishMock } = setup([new MqttError("busy", true)]);
+        const { notifier, publishMock } = setup([]);
         notifier.notify(EVENT);
         notifier.notify(sampleEvent("shutdown.cancelled"));
         await notifier.idle();
         expect(publishMock.mock.calls.map(([, message]) => message.topic)).toEqual([
-            "shutdown/zeus/shutdown.scheduled",
             "shutdown/zeus/shutdown.scheduled",
             "shutdown/zeus/shutdown.cancelled",
         ]);

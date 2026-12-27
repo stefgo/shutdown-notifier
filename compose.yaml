@@ -9,6 +9,8 @@ services:
         - npm_token
     image: shutdown-notifier
     restart: unless-stopped
+    # What is undelivered gets one last attempt when the container stops.
+    stop_grace_period: 30s
     environment:
       - TZ=${TZ:-Europe/Berlin}
       - SHUTDOWN_HTTP_URL=${SHUTDOWN_HTTP_URL:-}
