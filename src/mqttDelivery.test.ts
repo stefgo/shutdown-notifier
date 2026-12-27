@@ -22,7 +22,7 @@ function setup(failures: Error[], over: Partial<MqttNotifierOptions> = {}) {
         username: "u",
         password: "p",
         qos: 1,
-        retain: true,
+        retain: false,
         timeoutMs: 1_000,
         template: { text: "{{event.title}}", seconds: "{{event.secondsUntil}}" },
         hostname: "zeus",
@@ -51,7 +51,7 @@ describe("MqttNotifier", () => {
                 topic: "shutdown/zeus/shutdown.scheduled",
                 payload: '{"text":"Shutdown scheduled","seconds":600}',
                 qos: 1,
-                retain: true,
+                retain: false,
             },
         );
     });
@@ -104,6 +104,71 @@ describe("MqttNotifier", () => {
         notifier.notify(EVENT);
         await notifier.idle();
         expect(publishMock).not.toHaveBeenCalled();
+    });
+});
+
+describe("retained messages", () => {
+    const sent = (mock: ReturnType<typeof setup>["publishMock"]) =>
+        mock.mock.calls.map(([, { topic, payload }]) => [topic, payload]);
+    const over = { retain: true, template: "{{event.kind}}" };
+
+    it("are cleared at start-up, once per topic", async () => {
+        const one = setup([], { ...over, topic: "shutdown/{{host.name}}" });
+        one.notifier.clearRetained();
+        await one.notifier.idle();
+        expect(sent(one.publishMock)).toEqual([["shutdown/zeus", ""]]);
+        expect(one.publishMock.mock.calls[0][1].retain).toBe(true);
+
+        const each = setup([new MqttError("away", true)], over);
+        each.notifier.clearRetained();
+        await each.notifier.idle();
+        expect(sent(each.publishMock)).toEqual([
+            ["shutdown/zeus/shutdown.scheduled", ""],
+            ["shutdown/zeus/shutdown.scheduled", ""],
+            ["shutdown/zeus/shutdown.reminder", ""],
+            ["shutdown/zeus/shutdown.cancelled", ""],
+        ]);
+    });
+
+    it("are left alone without retain, and where the topic cannot be known", async () => {
+        const off = setup([], { retain: false });
+        off.notifier.clearRetained();
+        await off.notifier.idle();
+        expect(off.publishMock).not.toHaveBeenCalled();
+
+        for (const topic of ["s/{{event.id}}", "s/{{event.occurredAt}}"]) {
+            const { notifier, publishMock } = setup([], { ...over, topic });
+            notifier.clearRetained();
+            await notifier.idle();
+            expect(publishMock).not.toHaveBeenCalled();
+        }
+    });
+
+    it("of another kind are cleared once an event makes them untrue", async () => {
+        const { notifier, publishMock } = setup([], over);
+        for (const kind of ["shutdown.scheduled", "shutdown.reminder", "shutdown.cancelled"] as const) {
+            notifier.notify(sampleEvent(kind));
+        }
+        await notifier.idle();
+        expect(sent(publishMock)).toEqual([
+            ["shutdown/zeus/shutdown.scheduled", "shutdown.scheduled"],
+            ["shutdown/zeus/shutdown.reminder", ""],
+            ["shutdown/zeus/shutdown.cancelled", ""],
+            ["shutdown/zeus/shutdown.reminder", "shutdown.reminder"],
+            ["shutdown/zeus/shutdown.cancelled", ""],
+            ["shutdown/zeus/shutdown.cancelled", "shutdown.cancelled"],
+            ["shutdown/zeus/shutdown.scheduled", ""],
+            ["shutdown/zeus/shutdown.reminder", ""],
+        ]);
+    });
+
+    it("are not published again when only the clearing has to be repeated", async () => {
+        const { notifier, publishMock } = setup([], over);
+        publishMock.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new MqttError("away", true));
+        notifier.notify(sampleEvent("shutdown.cancelled"));
+        await notifier.idle();
+        expect(sent(publishMock).filter(([, payload]) => payload !== "")).toHaveLength(1);
+        expect(publishMock).toHaveBeenCalledTimes(4);
     });
 });
 

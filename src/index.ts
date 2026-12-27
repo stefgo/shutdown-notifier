@@ -138,6 +138,7 @@ async function main(args: string[]): Promise<void> {
             notifier.notify(event);
             mqtt?.notify(event);
         },
+        onIdleStart: () => mqtt?.clearRetained(),
     });
     monitor.start();
 

@@ -136,6 +136,14 @@ or instead of it. The two do not wait for each other.
   such as a log or a chat, shows an old event as a new one, so leave retain off for such a
   subscriber. To remove a retained message, publish an empty one with the retain flag to its
   topic: `mosquitto_pub -t '<topic>' -r -n`.
+- A retained message outlives the shutdown it announces. When the notifier starts and nothing
+  is scheduled, it removes it with such an empty message; with a topic per event, an event also
+  removes those it makes untrue. Three things to know:
+    - Until the notifier runs again the old message stays, also while the host is off. Compare
+      `event.scheduledAt` with the clock where that matters.
+    - Whoever is subscribed at that moment receives the empty message.
+    - Use a topic of its own: on a shared one the message of somebody else would go as well.
+      A topic that differs from event to event, as with `{{event.id}}`, is never cleared.
 - The notifier speaks MQTT 3.1.1 over TCP or TLS and connects for each message: connect,
   publish, disconnect. There is no MQTT over WebSocket and no QoS 2.
 - `mqtts://` checks the broker's certificate and sends the host name from the URL, so a broker

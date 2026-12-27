@@ -25,6 +25,13 @@ When the container stops, what is undelivered gets one last attempt. Set
 `event.wallMessage` carried the text the way systemd escapes it, such as
 `Back\x20at\x209`. It is now the text that was typed, umlauts and quotes included.
 
+### Retained messages do not outlive the shutdown
+
+With `SHUTDOWN_MQTT_RETAIN=true` the broker kept saying "Shutdown scheduled" after the host had
+long been back. The notifier now removes the message when it starts and nothing is scheduled.
+**Subscribers to that topic receive an empty message then**, and a topic shared with other
+senders should not be used with retain.
+
 ### Redirects and TLS
 
 **Check your webhook URL if it redirects.** A redirect is now an error instead of being followed.
