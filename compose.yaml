@@ -11,6 +11,12 @@ services:
     restart: unless-stopped
     # What is undelivered gets one last attempt when the container stops.
     stop_grace_period: 30s
+    # It reads two files and opens connections, nothing else.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       - TZ=${TZ:-Europe/Berlin}
       - SHUTDOWN_HTTP_URL=${SHUTDOWN_HTTP_URL:-}
@@ -36,7 +42,8 @@ services:
       - SHUTDOWN_LOG_LEVEL=${SHUTDOWN_LOG_LEVEL:-info}
     volumes:
       - /run/systemd/shutdown:/run/systemd/shutdown:ro
-      # A template of your own, in place of the one the image ships:
+      # A template of your own, in place of the one the image ships. The container does not
+      # run as root: the file has to be readable for everyone (chmod 644).
       # - ./config/template.json:/config/template.json:ro
 
 networks:

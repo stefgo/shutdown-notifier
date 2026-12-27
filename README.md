@@ -57,7 +57,9 @@ needs `NPM_TOKEN` in the environment, see [Development](#development).
 | `main` | The state of `main`, rebuilt on every push. |
 | `dev` | The state of `dev`, for trying out what is not released yet. |
 
-The images are built for `linux/amd64` and `linux/arm64`.
+The images are built for `linux/amd64` and `linux/arm64`. The container does not run as root
+(user 65532) and needs neither capabilities nor a writable file system; [compose.yaml](compose.yaml)
+shows how to take both away. A template you mount has to be readable for everyone: `chmod 644`.
 
 ## Configuration
 
@@ -385,7 +387,7 @@ version through the tags a branch contains, and refuses a release whose beta it 
 | Workflow | File | Does |
 | :------- | :--- | :--- |
 | Check Code | [ci.yml](.github/workflows/ci.yml) | Build, tests and typecheck, on every branch and pull request. |
-| Build Images | [build.yml](.github/workflows/build.yml) | Builds the image on a push to `main` or `dev` and for a release tag, starts it, and tags it only when it reported a shutdown. |
+| Build Images | [build.yml](.github/workflows/build.yml) | Builds the image on a push to `main` or `dev` and for a release tag, starts it, and tags it only when it delivered a shutdown and its cancellation. |
 | Create Release | [release.yml](.github/workflows/release.yml) | Started by hand on `main` (a release) or `dev` (a beta): takes the version from the commits since the last tag or from the step chosen, writes `CHANGELOG.md`, tags, and has the image built. The workflow itself is shared, see [release-workflows](https://github.com/stefgo/release-workflows). |
 | Prune Registry | [cleanup-packages.yml](.github/workflows/cleanup-packages.yml) | Nightly: removes old `sha-*` images and what a failed build left behind. |
 

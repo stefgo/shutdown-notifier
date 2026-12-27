@@ -40,12 +40,17 @@ work and need the final URL now. `--test` shows where the target redirects to.
 
 `mqtts://` now sends the host name, which brokers and proxies with several certificates need.
 
+### A current base, and no root
+
+The image runs on Node 26 on Debian 13. The previous base was stuck at Node 22.22.0 and
+received no security updates any more.
+
+**Before you upgrade:** the container no longer runs as root. A template you mount over
+`/config/template.json` has to be readable for everyone (`chmod 644`), or the notifier does not
+start. `compose.yaml` shows how to run it read-only and without capabilities.
+
 ### Releases
 
 Releases are now produced by the release workflow all stefgo projects share. A version can be
 tried as a beta from `dev` before it is released, and every release is described here by hand,
 above the list of commits.
-
-### Dependency updates
-
-- `node` image 22 → 26
