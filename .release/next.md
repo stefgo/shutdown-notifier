@@ -20,6 +20,11 @@ notification but answers too late may get it twice, with the same `event.id`.
 When the container stops, what is undelivered gets one last attempt. Set
 `stop_grace_period: 30s` in your compose file to leave time for it.
 
+### The message given to `shutdown` is readable
+
+`event.wallMessage` carried the text the way systemd escapes it, such as
+`Back\x20at\x209`. It is now the text that was typed, umlauts and quotes included.
+
 ### Releases
 
 Releases are now produced by the release workflow all stefgo projects share. A version can be

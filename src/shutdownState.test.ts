@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseShutdownState, readShutdownState, sameSchedule } from "./shutdownState.js";
+import { parseShutdownState, readShutdownState, sameSchedule, unescapeWallMessage } from "./shutdownState.js";
 
 const FILE = "USEC=1759696200000000\nWARN_WALL=1\nMODE=poweroff\nWALL_MESSAGE=Back at 9 = sharp\n";
 
@@ -24,6 +24,26 @@ describe("parseShutdownState", () => {
 
     it("takes the keys in any case", () => {
         expect(parseShutdownState("mode=halt").mode).toBe("halt");
+    });
+});
+
+describe("the wall message", () => {
+    const message = (written: string) => parseShutdownState(`MODE=poweroff\nWALL_MESSAGE=${written}\n`).wallMessage;
+
+    it("is read the way systemd 257 (Debian 13) writes it", () => {
+        expect(message(String.raw`Wartung\x20f\xc3\xbcr\x20M\xc3\xbcller's\x20Server`)).toBe("Wartung für Müller's Server");
+    });
+
+    it("is read the way systemd 252 (Debian 12) writes it", () => {
+        expect(message(String.raw`Wartung f\303\274r M\303\274ller\'s \"Server\"`)).toBe(`Wartung für Müller's "Server"`);
+    });
+
+    it("keeps an escaped backslash from starting an escape", () => {
+        expect(unescapeWallMessage(String.raw`C:\\x20 a\nb`)).toBe("C:\\x20 a\nb");
+    });
+
+    it("leaves alone what is not escaped", () => {
+        expect(unescapeWallMessage(String.raw`für 100 % \q \x2`)).toBe(String.raw`für 100 % \q \x2`);
     });
 });
 
