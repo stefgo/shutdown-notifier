@@ -18,8 +18,12 @@ RUN npm prune --omit=dev
 
 # Runner Stage
 # Node alone watches the file, posts the notification and speaks MQTT. The one runtime
-# dependency is the template engine, which has none of its own.
-FROM gcr.io/distroless/nodejs22-debian12
+# dependency is the template engine, which has none of its own. The user is nonroot (65532):
+# logind's file is readable for everyone, a template mounted over /config has to be too.
+#
+# The digest is what Renovate updates; the tag alone names no version it could compare. The
+# Node major is part of the image's name: raise it together with the builder and .nvmrc.
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1999add58ac3e8267655ac284abb7a518edd4bc39c2d41fa77beb50844421661
 
 ENV NODE_ENV=production
 

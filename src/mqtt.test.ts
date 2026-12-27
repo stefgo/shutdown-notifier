@@ -1,4 +1,9 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import tls from "node:tls";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { MqttError, parseMqttUrl, publishMqtt, type MqttConnection, type MqttMessage } from "./mqtt.js";
@@ -112,5 +117,53 @@ describe("publishMqtt", () => {
         const gone = await broker([]);
         servers.pop()?.close();
         await expect(publishMqtt(connection(gone.url), MESSAGE)).rejects.toMatchObject({ retryable: true });
+    });
+});
+
+describe("publishMqtt over TLS", () => {
+    /** A certificate for one name, made for this run: one in the repository would expire. */
+    function certificate(name: string) {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), "notifier-tls-"));
+        const file = (what: string) => path.join(directory, what);
+        try {
+            fs.writeFileSync(
+                file("config"),
+                `[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=${name}\n[ext]\nsubjectAltName=DNS:${name}\nbasicConstraints=critical,CA:TRUE\n`,
+            );
+            execFileSync(
+                "openssl",
+                ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2"]
+                    .concat(["-config", file("config"), "-keyout", file("key"), "-out", file("cert")]),
+                { stdio: "pipe" },
+            );
+            return { key: fs.readFileSync(file("key"), "utf8"), cert: fs.readFileSync(file("cert"), "utf8") };
+        } finally {
+            fs.rmSync(directory, { recursive: true });
+        }
+    }
+
+    it("names the broker, so one with several certificates shows the right one", async () => {
+        const other = certificate("other.example");
+        const wanted = certificate("localhost");
+        const trusted = tls.getCACertificates("default");
+        tls.setDefaultCACertificates([other.cert, wanted.cert]);
+        const server = tls.createServer(other, (socket) => {
+            const answers = [CONNACK_OK, PUBACK];
+            socket.on("error", () => {});
+            socket.on("data", () => {
+                const answer = answers.shift();
+                if (answer) socket.write(answer);
+            });
+        });
+        server.on("tlsClientError", () => {});
+        server.addContext("localhost", wanted);
+        servers.push(server);
+        await new Promise<void>((resolve) => server.listen(0, "localhost", resolve));
+        const { port } = server.address() as AddressInfo;
+        try {
+            await expect(publishMqtt(connection(`mqtts://localhost:${port}`), MESSAGE)).resolves.toBeUndefined();
+        } finally {
+            tls.setDefaultCACertificates(trusted);
+        }
     });
 });

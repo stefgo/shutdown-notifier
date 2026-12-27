@@ -207,17 +207,20 @@ jobs:
                       echo "shutdown.$kind rendered"
                   done
 
-            # The other half: the process that stays. It watches a directory of the
-            # runner in place of /run/systemd/shutdown.
+            # The other half: the process that stays, as locked down as compose.yaml runs
+            # it. It watches a directory of the runner in place of /run/systemd/shutdown
+            # and posts to a port of the runner, where nothing listens yet.
             - name: Start the image
               run: |
                   mkdir -p /tmp/shutdown
                   docker run -d --name shutdown-notifier-smoke \
+                      --network host --read-only --cap-drop ALL --security-opt no-new-privileges \
                       -e SHUTDOWN_NOTIFY_DELAY=1 \
+                      -e SHUTDOWN_HTTP_URL=http://127.0.0.1:18080/hook \
                       -v /tmp/shutdown:/run/systemd/shutdown:ro \
                       "$IMAGE_REF"
 
-            - name: Wait for it to report a scheduled shutdown
+            - name: Wait for it to deliver a scheduled shutdown and its cancellation
               run: |
                   # waitfor <text>: reads the log until it carries the text.
                   waitfor() {
@@ -240,9 +243,28 @@ jobs:
 
                   # What logind writes for `shutdown -h +10`, and written the way logind
                   # writes it: a new file renamed over the old name.
-                  printf 'USEC=%s000000\nWARN_WALL=1\nMODE=poweroff\n' "$(( $(date +%s) + 600 ))" > /tmp/shutdown/.scheduled
+                  printf 'USEC=%s000000\nWARN_WALL=1\nMODE=poweroff\nWALL_MESSAGE=Back\\x20at\\x209\n' "$(( $(date +%s) + 600 ))" > /tmp/shutdown/.scheduled
                   mv /tmp/shutdown/.scheduled /tmp/shutdown/scheduled
                   waitfor "Shutdown scheduled"
+                  waitfor "Notification failed, trying again"
+
+                  # The target comes up late, and the notification has to reach it still.
+                  node -e '
+                      require("http").createServer((request, response) => {
+                          let body = "";
+                          request.on("data", (chunk) => (body += chunk));
+                          request.on("end", () => {
+                              require("fs").appendFileSync("/tmp/received", body + "\n");
+                              response.end();
+                          });
+                      }).listen(18080, "127.0.0.1")' &
+                  target=$!
+                  trap 'kill "$target"' EXIT
+                  waitfor '"kind":"shutdown.scheduled","status":200'
+                  rm /tmp/shutdown/scheduled
+                  waitfor '"kind":"shutdown.cancelled","status":200'
+                  jq -es 'map(.kind) == ["shutdown.scheduled", "shutdown.cancelled"]
+                      and .[0].wallMessage == "Back at 9"' /tmp/received
 
             - name: Container logs
               if: failure()

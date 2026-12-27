@@ -20,6 +20,30 @@ export interface ShutdownState {
 
 export const NOTHING_SCHEDULED: ShutdownState = { scheduledAt: null, mode: null, wallMessage: null };
 
+const ESCAPES: Record<string, number> = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, s: 32 };
+
+/**
+ * Takes back the escaping logind writes the wall message with. Which characters it escapes
+ * differs by version: systemd 257 writes `Back\x20at\x209`, systemd 252 leaves the blanks alone
+ * but writes an umlaut as `\303\274`. Both are the bytes of UTF-8, so the text is put together
+ * as bytes. A backslash that starts no escape stays what it is.
+ */
+export function unescapeWallMessage(value: string): string {
+    const pieces: Buffer[] = [];
+    let end = 0;
+    for (const match of value.matchAll(/\\(?:x([0-9a-fA-F]{2})|([0-3][0-7]{2})|([abfnrtvs])|(["'\\]))/g)) {
+        const [whole, hex, octal, letter, literal] = match;
+        pieces.push(Buffer.from(value.slice(end, match.index), "utf8"));
+        if (hex) pieces.push(Buffer.from([parseInt(hex, 16)]));
+        else if (octal) pieces.push(Buffer.from([parseInt(octal, 8)]));
+        else if (letter) pieces.push(Buffer.from([ESCAPES[letter]]));
+        else pieces.push(Buffer.from(literal, "utf8"));
+        end = match.index + whole.length;
+    }
+    pieces.push(Buffer.from(value.slice(end), "utf8"));
+    return Buffer.concat(pieces).toString("utf8");
+}
+
 export function parseShutdownState(text: string): ShutdownState {
     const state: ShutdownState = { ...NOTHING_SCHEDULED };
     for (const line of text.split("\n")) {
@@ -34,7 +58,7 @@ export function parseShutdownState(text: string): ShutdownState {
         } else if (key === "MODE") {
             state.mode = value || null;
         } else if (key === "WALL_MESSAGE") {
-            state.wallMessage = value || null;
+            state.wallMessage = unescapeWallMessage(value) || null;
         }
     }
     return state;

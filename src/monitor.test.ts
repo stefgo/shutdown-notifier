@@ -18,6 +18,7 @@ function setup(initial: ShutdownState = NOTHING_SCHEDULED, pollIntervalMs = 0) {
     let change: () => void = () => {};
     const events: ShutdownEvent[] = [];
     const unwatch = vi.fn();
+    const onIdleStart = vi.fn();
     const monitor = new Monitor({
         directory: "/run/systemd/shutdown",
         file: "scheduled",
@@ -25,6 +26,7 @@ function setup(initial: ShutdownState = NOTHING_SCHEDULED, pollIntervalMs = 0) {
         reminderMs: 5 * MINUTE,
         pollIntervalMs,
         emit: (event) => events.push(event),
+        onIdleStart,
         read: () => state,
         watch: (_directory, _file, onChange) => {
             change = onChange;
@@ -36,6 +38,7 @@ function setup(initial: ShutdownState = NOTHING_SCHEDULED, pollIntervalMs = 0) {
         monitor,
         events,
         unwatch,
+        onIdleStart,
         kinds: () => events.map((event) => event.kind),
         /** Writes the schedule and reports the change, as the watch would. */
         write: (next: ShutdownState) => {
@@ -59,6 +62,18 @@ afterEach(() => {
 });
 
 describe("Monitor", () => {
+    it("says at start-up, and only then, that nothing is scheduled", () => {
+        const idle = setup();
+        expect(idle.onIdleStart).toHaveBeenCalledOnce();
+        idle.write(scheduled(10 * MINUTE));
+        vi.advanceTimersByTime(3_000);
+        idle.write(NOTHING_SCHEDULED);
+        vi.advanceTimersByTime(3_000);
+        expect(idle.onIdleStart).toHaveBeenCalledOnce();
+
+        expect(setup(scheduled(10 * MINUTE)).onIdleStart).not.toHaveBeenCalled();
+    });
+
     it("says nothing at the start when nothing is scheduled", () => {
         expect(setup().events).toEqual([]);
     });

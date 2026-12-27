@@ -1,14 +1,8 @@
-import { RETRY_DELAYS_MS, wait } from "./delivery.js";
-import { buildContext, type ShutdownEvent } from "./events.js";
+import { buildContext, deliverUntil, EVENT_KINDS, sampleEvent, type EventKind, type ShutdownEvent } from "./events.js";
 import { logger } from "./logger.js";
 import { MqttError, publishMqtt } from "./mqtt.js";
+import { MAX_RETRY_MS, RetryQueue, type Attempt } from "./retryQueue.js";
 import { renderTemplate, renderTemplateText } from "./template.js";
-
-export interface MqttDelivery {
-    error: string | null;
-    /** Whether a failed attempt is worth another one. */
-    retryable: boolean;
-}
 
 export interface MqttRequest {
     topic: string;
@@ -40,12 +34,20 @@ export function topicError(topic: string): string | null {
     return null;
 }
 
+/** The kinds an event makes untrue. With a topic per kind, their retained messages have to go. */
+const OUTDATED_BY: Record<EventKind, EventKind[]> = {
+    "shutdown.scheduled": ["shutdown.reminder", "shutdown.cancelled"],
+    "shutdown.reminder": ["shutdown.cancelled"],
+    "shutdown.cancelled": ["shutdown.scheduled", "shutdown.reminder"],
+};
+
 /** Renders the template for an event and publishes the result to the broker. */
 export class MqttNotifier {
-    /** Messages are published one after another, so the broker sees events in their order. */
-    private tail: Promise<void> = Promise.resolve();
+    private readonly queue: RetryQueue;
 
-    constructor(private readonly options: MqttNotifierOptions) {}
+    constructor(private readonly options: MqttNotifierOptions) {
+        this.queue = new RetryQueue(options.retryDelaysMs);
+    }
 
     /** Renders one message. Throws on a template that does not compile -- start-up should have caught it. */
     render(event: ShutdownEvent): MqttRequest {
@@ -57,18 +59,20 @@ export class MqttNotifier {
     }
 
     /** One attempt. */
-    async send(request: MqttRequest): Promise<MqttDelivery> {
+    send(request: MqttRequest): Promise<Attempt> {
+        // A template that is a single text is published as that text, without quotes.
+        return this.publish(
+            request.topic,
+            typeof request.body === "string" ? request.body : JSON.stringify(request.body),
+        );
+    }
+
+    private async publish(topic: string, payload: string): Promise<Attempt> {
         const { url, clientId, username, password, timeoutMs, qos, retain } = this.options;
         try {
             await (this.options.publish ?? publishMqtt)(
                 { url, clientId, username, password, timeoutMs },
-                {
-                    topic: request.topic,
-                    // A template that is a single text is published as that text, without quotes.
-                    payload: typeof request.body === "string" ? request.body : JSON.stringify(request.body),
-                    qos,
-                    retain,
-                },
+                { topic, payload, qos, retain },
             );
             return { error: null, retryable: false };
         } catch (err) {
@@ -78,14 +82,69 @@ export class MqttNotifier {
 
     /** Hands an event over and returns at once; the publishing, retries included, runs behind it. */
     notify(event: ShutdownEvent): void {
-        this.tail = this.tail
-            .then(() => this.deliver(event))
-            .catch((err) => logger.error("MQTT publish threw", { reason: (err as Error).message }));
+        this.deliver(event).catch((err) =>
+            logger.error("MQTT publish threw", { reason: (err as Error).message }),
+        );
     }
 
     /** Resolves once every message handed over so far has been published or given up. */
     idle(): Promise<void> {
-        return this.tail;
+        return this.queue.idle();
+    }
+
+    /**
+     * Removes what the broker still keeps from before: at start-up with nothing scheduled, a
+     * retained "scheduled" is about a shutdown that has happened or was cancelled unseen.
+     */
+    clearRetained(): void {
+        const topics = this.retainedTopics(EVENT_KINDS);
+        if (topics.length === 0) return;
+        this.queue
+            .push({
+                attempt: () => this.clear(topics),
+                until: Date.now() + MAX_RETRY_MS,
+                onRetry: (reason) => logger.warn("Clearing the retained message failed, trying again", { reason }),
+            })
+            .then(({ error, gaveUp }) => {
+                if (error !== null) logger.warn("Clearing the retained message failed", { reason: error, gaveUp });
+                else logger.info("Nothing is scheduled, retained message cleared");
+            })
+            .catch((err) => logger.error("MQTT publish threw", { reason: (err as Error).message }));
+    }
+
+    /**
+     * The topics the events of these kinds are retained on. One that is different for every
+     * event -- `{{event.id}}` -- cannot be known and is left out.
+     */
+    private retainedTopics(kinds: readonly EventKind[]): string[] {
+        if (!this.options.retain) return [];
+        const topics = new Set<string>();
+        for (const kind of kinds) {
+            const [one, another] = [sampleEvent(kind), sampleEvent(kind, new Date(0))];
+            if (another.state.mode) another.state = { ...another.state, mode: "reboot", wallMessage: null };
+            const topic = this.topic(one);
+            if (topic === this.topic(another) && topicError(topic) === null) topics.add(topic);
+        }
+        return [...topics];
+    }
+
+    private topic(event: ShutdownEvent): string {
+        return renderTemplateText(this.options.topic, buildContext(event, this.options.hostname));
+    }
+
+    /** An empty retained message is how MQTT removes one. Takes off the list what is done. */
+    private async clear(topics: string[]): Promise<Attempt> {
+        while (topics.length > 0) {
+            const attempt = await this.publish(topics[0], "");
+            if (attempt.error !== null) return attempt;
+            topics.shift();
+        }
+        return { error: null, retryable: false };
+    }
+
+    /** Ends the retries: what is still unpublished gets one last attempt. */
+    stop(): void {
+        this.queue.stop();
     }
 
     private async deliver(event: ShutdownEvent): Promise<void> {
@@ -105,18 +164,26 @@ export class MqttNotifier {
             return;
         }
 
-        let delivery = await this.send(request);
-        for (const delay of this.options.retryDelaysMs ?? RETRY_DELAYS_MS) {
-            if (delivery.error === null || !delivery.retryable) break;
-            await wait(delay);
-            delivery = await this.send(request);
-        }
+        const outdated = this.retainedTopics(OUTDATED_BY[event.kind]).filter((topic) => topic !== request.topic);
+        let published = false;
+        const { error, gaveUp } = await this.queue.push({
+            attempt: async () => {
+                if (!published) {
+                    const attempt = await this.send(request);
+                    if (attempt.error !== null) return attempt;
+                    published = true;
+                    logger.info("MQTT message published", { kind: event.kind, topic: request.topic });
+                }
+                return this.clear(outdated);
+            },
+            until: deliverUntil(event),
+            onRetry: (reason) => logger.warn("MQTT publish failed, trying again", { kind: event.kind, reason }),
+        });
 
         // Logged without the broker: its URL and the credentials stay out of the log.
-        if (delivery.error !== null) {
-            logger.warn("MQTT publish failed", { kind: event.kind, reason: delivery.error });
-        } else {
-            logger.info("MQTT message published", { kind: event.kind, topic: request.topic });
+        if (error !== null) {
+            const what = published ? "Clearing the outdated retained message failed" : "MQTT publish failed";
+            logger.warn(what, { kind: event.kind, reason: error, gaveUp });
         }
     }
 }

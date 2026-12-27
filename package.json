@@ -8,7 +8,7 @@
     "engines": {
         "node": ">=22"
     },
-    "packageManager": "npm@11.21.3",
+    "packageManager": "npm@12.2.3",
     "scripts": {
         "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
         "prebuild": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
@@ -27,7 +27,7 @@
         "@commitlint/config-conventional": "^21.2.3",
         "@types/node": "^26.0.0",
         "tsx": "^4.23.13",
-        "typescript": "^5.9.3",
+        "typescript": "^7.0.0",
         "vitest": "^5.0.3"
     }
 }

@@ -62,14 +62,14 @@ jobs:
             - name: Set up Node
               uses: actions/setup-node@v7
               with:
-                  # .nvmrc matches the node:22 base image used by the Dockerfile.
+                  # .nvmrc names the Node major both stages of the Dockerfile run.
                   node-version-file: .nvmrc
                   cache: npm
 
-            # Node 22 ships npm 10, the lockfile is written with npm 11, and the two do
-            # not always agree about optional peers -- npm ci can then fail under the
-            # version that did not write the lockfile. packageManager in package.json
-            # is the single source of the version.
+            # The npm that comes with Node is not the one that writes the lockfile, and two
+            # versions do not always agree about optional peers -- npm ci can then fail under
+            # the one that did not write it. packageManager in package.json is the single
+            # source of the version.
             - name: Pin npm
               run: npm i -g "npm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
 

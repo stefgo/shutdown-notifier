@@ -30,6 +30,7 @@ services:
   shutdown-notifier:
     image: ghcr.io/stefgo/shutdown-notifier:latest
     restart: unless-stopped
+    stop_grace_period: 30s
     environment:
       - TZ=Europe/Berlin
       - SHUTDOWN_HTTP_URL=https://hooks.example.net/shutdown
@@ -56,7 +57,9 @@ needs `NPM_TOKEN` in the environment, see [Development](#development).
 | `main` | The state of `main`, rebuilt on every push. |
 | `dev` | The state of `dev`, for trying out what is not released yet. |
 
-The images are built for `linux/amd64` and `linux/arm64`.
+The images are built for `linux/amd64` and `linux/arm64`. The container does not run as root
+(user 65532) and needs neither capabilities nor a writable file system; [compose.yaml](compose.yaml)
+shows how to take both away. A template you mount has to be readable for everyone: `chmod 644`.
 
 ## Configuration
 
@@ -92,10 +95,21 @@ nothing is sent.
 
 - `POST` with `Content-Type: application/json` and the headers you configured.
 - Per attempt the timeout applies. When nothing answers, or the target answers 5xx or 429,
-  the delivery is tried twice more, after 1 s and 5 s.
+  the delivery is tried again after 1, 5, 15 and 30 s and then every minute -- until the
+  shutdown is there, for a cancellation for 24 h, or until a newer event takes its place.
+  Any other answer is final.
+- A redirect is a failure too and not followed: most of them would lose the body on the way.
+  Set the URL it redirects to; `--test` shows it.
+- A target that takes a notification but answers too late gets it again. `event.id` is the
+  same in every attempt.
+- What arrives late reads as it did when the event happened: `event.remaining` counts from
+  then, `event.scheduledAt` is right at any time.
 - Events are sent in the order they happened.
 - A failure is logged with its reason, never with the URL or the headers.
-- On `SIGTERM` a delivery under way is finished before the process ends.
+- On `SIGTERM` an undelivered notification gets one last attempt before the process ends. Give
+  the container the time for it, `stop_grace_period: 30s`: Docker's own 10 s are no more than
+  one attempt may take. Nothing is kept on disk -- after a restart a schedule that still
+  stands is reported again, a cancellation is not.
 
 ## MQTT
 
@@ -124,12 +138,22 @@ or instead of it. The two do not wait for each other.
   such as a log or a chat, shows an old event as a new one, so leave retain off for such a
   subscriber. To remove a retained message, publish an empty one with the retain flag to its
   topic: `mosquitto_pub -t '<topic>' -r -n`.
+- A retained message outlives the shutdown it announces. When the notifier starts and nothing
+  is scheduled, it removes it with such an empty message; with a topic per event, an event also
+  removes those it makes untrue. Three things to know:
+    - Until the notifier runs again the old message stays, also while the host is off. Compare
+      `event.scheduledAt` with the clock where that matters.
+    - Whoever is subscribed at that moment receives the empty message.
+    - Use a topic of its own: on a shared one the message of somebody else would go as well.
+      A topic that differs from event to event, as with `{{event.id}}`, is never cleared.
 - The notifier speaks MQTT 3.1.1 over TCP or TLS and connects for each message: connect,
   publish, disconnect. There is no MQTT over WebSocket and no QoS 2.
-- `mqtts://` checks the broker's certificate. For one signed by a CA of your own, hand Node
+- `mqtts://` checks the broker's certificate and sends the host name from the URL, so a broker
+  or a proxy with several certificates picks the right one. For one signed by a CA of your own, hand Node
   the CA with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`.
 - When the broker cannot be reached, does not answer in time or says it is unavailable, the
-  message is tried twice more, after 1 s and 5 s. A refused login is not tried again.
+  message is tried again just like the webhook, see [Delivery](#delivery). A refused login is
+  not tried again.
 - Messages are published in the order the events happened. A failure is logged with its
   reason, never with the URL or the credentials.
 
@@ -363,7 +387,7 @@ version through the tags a branch contains, and refuses a release whose beta it 
 | Workflow | File | Does |
 | :------- | :--- | :--- |
 | Check Code | [ci.yml](.github/workflows/ci.yml) | Build, tests and typecheck, on every branch and pull request. |
-| Build Images | [build.yml](.github/workflows/build.yml) | Builds the image on a push to `main` or `dev` and for a release tag, starts it, and tags it only when it reported a shutdown. |
+| Build Images | [build.yml](.github/workflows/build.yml) | Builds the image on a push to `main` or `dev` and for a release tag, starts it, and tags it only when it delivered a shutdown and its cancellation. |
 | Create Release | [release.yml](.github/workflows/release.yml) | Started by hand on `main` (a release) or `dev` (a beta): takes the version from the commits since the last tag or from the step chosen, writes `CHANGELOG.md`, tags, and has the image built. The workflow itself is shared, see [release-workflows](https://github.com/stefgo/release-workflows). |
 | Prune Registry | [cleanup-packages.yml](.github/workflows/cleanup-packages.yml) | Nightly: removes old `sha-*` images and what a failed build left behind. |
 

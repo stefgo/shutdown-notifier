@@ -17,6 +17,8 @@ export interface MonitorOptions {
     reminderMs: number;
     pollIntervalMs: number;
     emit: (event: ShutdownEvent) => void;
+    /** Called at start-up when nothing is scheduled: what was reported before is out of date. */
+    onIdleStart?: () => void;
     /** For tests. */
     read?: () => ShutdownState;
     watch?: Watch;
@@ -54,6 +56,7 @@ export class Monitor {
     /** Reports a shutdown that is already scheduled, then every change from here on. */
     start(): void {
         this.check();
+        if (!this.current.mode) this.options.onIdleStart?.();
         try {
             this.unwatch = (this.options.watch ?? watchDirectory)(this.options.directory, this.options.file, () =>
                 this.changed(),

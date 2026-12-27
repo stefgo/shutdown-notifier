@@ -92,6 +92,7 @@ async function test(notifier: Notifier, config: Config, kind: EventKind): Promis
     const delivery = await notifier.send(request);
     if (delivery.error !== null) {
         console.error(`Not delivered: ${delivery.error}${delivery.response ? `\n${delivery.response}` : ""}`);
+        if (delivery.location) console.error(`It redirects to ${delivery.location}`);
         return false;
     }
     console.error(`Delivered: HTTP ${delivery.status}`);
@@ -137,13 +138,16 @@ async function main(args: string[]): Promise<void> {
             notifier.notify(event);
             mqtt?.notify(event);
         },
+        onIdleStart: () => mqtt?.clearRetained(),
     });
     monitor.start();
 
-    // Stops watching and lets a delivery under way finish; the process ends with it.
+    // Stops watching and gives what is undelivered one last attempt; the process ends with it.
     const shutdown = (signal: string) => {
         logger.info(`${signal} received, stopping`);
         monitor.stop();
+        notifier.stop();
+        mqtt?.stop();
     };
     process.once("SIGTERM", () => shutdown("SIGTERM"));
     process.once("SIGINT", () => shutdown("SIGINT"));
