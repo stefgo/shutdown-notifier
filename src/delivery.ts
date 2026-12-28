@@ -33,9 +33,15 @@ export interface NotifierOptions {
     fetch?: typeof fetch;
 }
 
-/** Worth another try: nothing answered, the target failed, or it asked to slow down. */
-function retryable(delivery: Delivery): boolean {
-    return delivery.status === null || delivery.status >= 500 || delivery.status === 429;
+/**
+ * Answers that pass: too slow, too many, and not found -- a target that is starting up answers
+ * before it knows all of its addresses, and a proxy without its backend says the same.
+ */
+const PASSING_STATUS = [404, 408, 429];
+
+/** Worth another try: nothing answered, the target failed, or its answer may be another one soon. */
+function retryable({ status }: Delivery): boolean {
+    return status === null || status >= 500 || PASSING_STATUS.includes(status);
 }
 
 /** Renders the template for an event and posts the result to the target. */

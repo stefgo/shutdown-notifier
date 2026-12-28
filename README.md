@@ -94,10 +94,13 @@ nothing is sent.
 ## Delivery
 
 - `POST` with `Content-Type: application/json` and the headers you configured.
-- Per attempt the timeout applies. When nothing answers, or the target answers 5xx or 429,
-  the delivery is tried again after 1, 5, 15 and 30 s and then every minute -- until the
-  shutdown is there, for a cancellation for 24 h, or until a newer event takes its place.
-  Any other answer is final.
+- Per attempt the timeout applies. When nothing answers, or the target answers 5xx, 404,
+  408 or 429, the delivery is tried again after 1, 5, 15 and 30 s and then every minute --
+  until the shutdown is there, for a cancellation for 24 h, or until a newer event takes its
+  place. Any other answer is final.
+- A 404 is tried again because a target that is starting up may not know its address yet, as
+  Home Assistant after a restart. A wrong URL gives the same answer: it is logged after the
+  first attempt, and `--test` shows it right away.
 - A redirect is a failure too and not followed: most of them would lose the body on the way.
   Set the URL it redirects to; `--test` shows it.
 - A target that takes a notification but answers too late gets it again. `event.id` is the
@@ -140,7 +143,8 @@ or instead of it. The two do not wait for each other.
   topic: `mosquitto_pub -t '<topic>' -r -n`.
 - A retained message outlives the shutdown it announces. When the notifier starts and nothing
   is scheduled, it removes it with such an empty message; with a topic per event, an event also
-  removes those it makes untrue. Three things to know:
+  removes those it makes untrue, and one whose replacement never reached the broker. Three things
+  to know:
     - Until the notifier runs again the old message stays, also while the host is off. Compare
       `event.scheduledAt` with the clock where that matters.
     - Whoever is subscribed at that moment receives the empty message.
@@ -150,7 +154,8 @@ or instead of it. The two do not wait for each other.
   publish, disconnect. There is no MQTT over WebSocket and no QoS 2.
 - `mqtts://` checks the broker's certificate and sends the host name from the URL, so a broker
   or a proxy with several certificates picks the right one. For one signed by a CA of your own, hand Node
-  the CA with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`.
+  the CA with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. The file has to be readable for everyone
+  (`chmod 644`): Node only warns about one it cannot read, and the connection fails later.
 - When the broker cannot be reached, does not answer in time or says it is unavailable, the
   message is tried again just like the webhook, see [Delivery](#delivery). A refused login is
   not tried again.

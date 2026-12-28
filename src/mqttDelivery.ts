@@ -44,6 +44,8 @@ const OUTDATED_BY: Record<EventKind, EventKind[]> = {
 /** Renders the template for an event and publishes the result to the broker. */
 export class MqttNotifier {
     private readonly queue: RetryQueue;
+    /** The kinds whose retained message is no longer true and has yet to be replaced or removed. */
+    private readonly stale = new Set<EventKind>();
 
     constructor(private readonly options: MqttNotifierOptions) {
         this.queue = new RetryQueue(options.retryDelaysMs);
@@ -116,16 +118,30 @@ export class MqttNotifier {
      * The topics the events of these kinds are retained on. One that is different for every
      * event -- `{{event.id}}` -- cannot be known and is left out.
      */
-    private retainedTopics(kinds: readonly EventKind[]): string[] {
-        if (!this.options.retain) return [];
-        const topics = new Set<string>();
-        for (const kind of kinds) {
-            const [one, another] = [sampleEvent(kind), sampleEvent(kind, new Date(0))];
-            if (another.state.mode) another.state = { ...another.state, mode: "reboot", wallMessage: null };
-            const topic = this.topic(one);
-            if (topic === this.topic(another) && topicError(topic) === null) topics.add(topic);
+    private retainedTopics(kinds: Iterable<EventKind>): string[] {
+        const topics = [...kinds].map((kind) => this.retainedTopic(kind));
+        return [...new Set(topics.filter((topic) => topic !== null))];
+    }
+
+    private retainedTopic(kind: EventKind): string | null {
+        if (!this.options.retain) return null;
+        const [one, another] = [sampleEvent(kind), sampleEvent(kind, new Date(0))];
+        if (another.state.mode) another.state = { ...another.state, mode: "reboot", wallMessage: null };
+        const topic = this.topic(one);
+        return topic === this.topic(another) && topicError(topic) === null ? topic : null;
+    }
+
+    /** Removes the retained messages that are out of date, except on the topic just published to. */
+    private async clearStale(current: string): Promise<Attempt> {
+        for (const kind of [...this.stale]) {
+            const topic = this.retainedTopic(kind);
+            if (topic !== null && topic !== current) {
+                const attempt = await this.publish(topic, "");
+                if (attempt.error !== null) return attempt;
+            }
+            this.stale.delete(kind);
         }
-        return [...topics];
+        return { error: null, retryable: false };
     }
 
     private topic(event: ShutdownEvent): string {
@@ -164,17 +180,20 @@ export class MqttNotifier {
             return;
         }
 
-        const outdated = this.retainedTopics(OUTDATED_BY[event.kind]).filter((topic) => topic !== request.topic);
         let published = false;
         const { error, gaveUp } = await this.queue.push({
             attempt: async () => {
                 if (!published) {
+                    // Remembered beyond this event: when it is never published, what the broker
+                    // still holds of its kind is wrong, and the next one has to remove it.
+                    for (const kind of [event.kind, ...OUTDATED_BY[event.kind]]) this.stale.add(kind);
                     const attempt = await this.send(request);
                     if (attempt.error !== null) return attempt;
                     published = true;
+                    this.stale.delete(event.kind);
                     logger.info("MQTT message published", { kind: event.kind, topic: request.topic });
                 }
-                return this.clear(outdated);
+                return this.clearStale(request.topic);
             },
             until: deliverUntil(event),
             onRetry: (reason) => logger.warn("MQTT publish failed, trying again", { kind: event.kind, reason }),

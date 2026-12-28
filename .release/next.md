@@ -17,6 +17,10 @@ that was just restarting cost it for good. It is now tried until the shutdown is
 cancellation for 24 hours, or until a newer event takes its place. A target that takes a
 notification but answers too late may get it twice, with the same `event.id`.
 
+This covers a target that answers "404 Not Found" while it starts up, as Home Assistant does until
+all integrations are loaded. A wrong URL is therefore tried again as well: look for
+`Notification failed, trying again` in the log, or check it with `--test`.
+
 When the container stops, what is undelivered gets one last attempt. Set
 `stop_grace_period: 30s` in your compose file to leave time for it.
 
@@ -29,6 +33,7 @@ When the container stops, what is undelivered gets one last attempt. Set
 
 With `SHUTDOWN_MQTT_RETAIN=true` the broker kept saying "Shutdown scheduled" after the host had
 long been back. The notifier now removes the message when it starts and nothing is scheduled.
+With a topic per event it also removes a schedule that has changed while the broker was away.
 **Subscribers to that topic receive an empty message then**, and a topic shared with other
 senders should not be used with retain.
 
@@ -47,7 +52,7 @@ received no security updates any more.
 
 **Before you upgrade:** the container no longer runs as root. A template you mount over
 `/config/template.json` has to be readable for everyone (`chmod 644`), or the notifier does not
-start. `compose.yaml` shows how to run it read-only and without capabilities.
+start. The same goes for a CA file named in `NODE_EXTRA_CA_CERTS`: without it `mqtts://` fails. `compose.yaml` shows how to run it read-only and without capabilities.
 
 ### Releases
 

@@ -63,6 +63,14 @@ describe("Notifier", () => {
         expect(slow.fetchMock).toHaveBeenCalledTimes(2);
     });
 
+    // Home Assistant opens its port before every integration has registered its address.
+    it.each([404, 408])("tries again when a target that is starting up answers %i", async (status) => {
+        const { notifier, fetchMock } = setup([new Response(null, { status }), new Response(null, { status })]);
+        notifier.notify(EVENT);
+        await notifier.idle();
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
     it("outlasts a target that is away for longer than three attempts", async () => {
         const { notifier, fetchMock } = setup(Array.from({ length: 8 }, () => new Error("connect ECONNREFUSED")));
         notifier.notify(EVENT);
@@ -89,8 +97,8 @@ describe("Notifier", () => {
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
-    it("does not try again what the target refused", async () => {
-        const { notifier, fetchMock } = setup([new Response("bad request", { status: 400 })]);
+    it.each([400, 401, 403, 410])("does not try again what the target refused (%i)", async (status) => {
+        const { notifier, fetchMock } = setup([new Response("refused", { status })]);
         notifier.notify(EVENT);
         await notifier.idle();
         expect(fetchMock).toHaveBeenCalledOnce();
