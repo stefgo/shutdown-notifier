@@ -154,7 +154,8 @@ or instead of it. The two do not wait for each other.
   publish, disconnect. There is no MQTT over WebSocket and no QoS 2.
 - `mqtts://` checks the broker's certificate and sends the host name from the URL, so a broker
   or a proxy with several certificates picks the right one. For one signed by a CA of your own, hand Node
-  the CA with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`.
+  the CA with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. The file has to be readable for everyone
+  (`chmod 644`): Node only warns about one it cannot read, and the connection fails later.
 - When the broker cannot be reached, does not answer in time or says it is unavailable, the
   message is tried again just like the webhook, see [Delivery](#delivery). A refused login is
   not tried again.

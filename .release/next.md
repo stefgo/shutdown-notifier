@@ -52,7 +52,7 @@ received no security updates any more.
 
 **Before you upgrade:** the container no longer runs as root. A template you mount over
 `/config/template.json` has to be readable for everyone (`chmod 644`), or the notifier does not
-start. `compose.yaml` shows how to run it read-only and without capabilities.
+start. The same goes for a CA file named in `NODE_EXTRA_CA_CERTS`: without it `mqtts://` fails. `compose.yaml` shows how to run it read-only and without capabilities.
 
 ### Releases
 
