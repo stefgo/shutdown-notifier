@@ -17,6 +17,10 @@ that was just restarting cost it for good. It is now tried until the shutdown is
 cancellation for 24 hours, or until a newer event takes its place. A target that takes a
 notification but answers too late may get it twice, with the same `event.id`.
 
+This covers a target that answers "404 Not Found" while it starts up, as Home Assistant does until
+all integrations are loaded. A wrong URL is therefore tried again as well: look for
+`Notification failed, trying again` in the log, or check it with `--test`.
+
 When the container stops, what is undelivered gets one last attempt. Set
 `stop_grace_period: 30s` in your compose file to leave time for it.
 

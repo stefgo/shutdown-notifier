@@ -94,10 +94,13 @@ nothing is sent.
 ## Delivery
 
 - `POST` with `Content-Type: application/json` and the headers you configured.
-- Per attempt the timeout applies. When nothing answers, or the target answers 5xx or 429,
-  the delivery is tried again after 1, 5, 15 and 30 s and then every minute -- until the
-  shutdown is there, for a cancellation for 24 h, or until a newer event takes its place.
-  Any other answer is final.
+- Per attempt the timeout applies. When nothing answers, or the target answers 5xx, 404,
+  408 or 429, the delivery is tried again after 1, 5, 15 and 30 s and then every minute --
+  until the shutdown is there, for a cancellation for 24 h, or until a newer event takes its
+  place. Any other answer is final.
+- A 404 is tried again because a target that is starting up may not know its address yet, as
+  Home Assistant after a restart. A wrong URL gives the same answer: it is logged after the
+  first attempt, and `--test` shows it right away.
 - A redirect is a failure too and not followed: most of them would lose the body on the way.
   Set the URL it redirects to; `--test` shows it.
 - A target that takes a notification but answers too late gets it again. `event.id` is the
