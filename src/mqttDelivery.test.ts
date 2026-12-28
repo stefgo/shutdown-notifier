@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { sampleEvent } from "./events.js";
+import { sampleEvent, type ShutdownEvent } from "./events.js";
 import { logger } from "./logger.js";
 import { MqttError, type publishMqtt } from "./mqtt.js";
 import { MqttNotifier, topicError, type MqttNotifierOptions } from "./mqttDelivery.js";
@@ -160,6 +160,46 @@ describe("retained messages", () => {
             ["shutdown/zeus/shutdown.scheduled", ""],
             ["shutdown/zeus/shutdown.reminder", ""],
         ]);
+    });
+
+    /** What the broker keeps after an outage that began once the first shutdown was reported. */
+    const keptAfterOutage = async (...missed: ShutdownEvent[]) => {
+        const kept = new Map<string, string>();
+        let away = false;
+        const { notifier } = setup([], {
+            ...over,
+            template: "{{event.scheduledAt}}",
+            publish: async (_connection, { topic, payload }) => {
+                if (away) throw new MqttError("away", true);
+                if (payload === "") kept.delete(topic);
+                else kept.set(topic, payload);
+            },
+            retryDelaysMs: [20],
+        });
+        notifier.notify(EVENT);
+        await notifier.idle();
+        away = true;
+        for (const event of missed) {
+            notifier.notify(event);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        away = false;
+        await notifier.idle();
+        return Object.fromEntries(kept);
+    };
+
+    it("of an earlier schedule go when the one that replaced it was never published", async () => {
+        const later = new Date(Date.now() + 90 * 60_000);
+        const moved = (kind: "shutdown.scheduled" | "shutdown.reminder") => {
+            const event = sampleEvent(kind);
+            return { ...event, state: { ...event.state, scheduledAt: later } };
+        };
+        expect(await keptAfterOutage(moved("shutdown.scheduled"), moved("shutdown.reminder"))).toEqual({
+            "shutdown/zeus/shutdown.reminder": later.toISOString(),
+        });
+        expect(await keptAfterOutage(moved("shutdown.scheduled"))).toEqual({
+            "shutdown/zeus/shutdown.scheduled": later.toISOString(),
+        });
     });
 
     it("are not published again when only the clearing has to be repeated", async () => {

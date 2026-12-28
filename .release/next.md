@@ -33,6 +33,7 @@ When the container stops, what is undelivered gets one last attempt. Set
 
 With `SHUTDOWN_MQTT_RETAIN=true` the broker kept saying "Shutdown scheduled" after the host had
 long been back. The notifier now removes the message when it starts and nothing is scheduled.
+With a topic per event it also removes a schedule that has changed while the broker was away.
 **Subscribers to that topic receive an empty message then**, and a topic shared with other
 senders should not be used with retain.
 

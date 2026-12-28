@@ -143,7 +143,8 @@ or instead of it. The two do not wait for each other.
   topic: `mosquitto_pub -t '<topic>' -r -n`.
 - A retained message outlives the shutdown it announces. When the notifier starts and nothing
   is scheduled, it removes it with such an empty message; with a topic per event, an event also
-  removes those it makes untrue. Three things to know:
+  removes those it makes untrue, and one whose replacement never reached the broker. Three things
+  to know:
     - Until the notifier runs again the old message stays, also while the host is off. Compare
       `event.scheduledAt` with the clock where that matters.
     - Whoever is subscribed at that moment receives the empty message.
