@@ -32,7 +32,7 @@ jobs:
             # such a package therefore hollows out the tagged images: the tags still
             # exist, every child behind them answers 404.
             - name: Delete unwanted versions
-              uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1
+              uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
               with:
                   # **A new image has to be added here by hand.** The action touches
                   # only the packages it is named, so one that is missing is neither
@@ -72,7 +72,7 @@ jobs:
             # index: a hollowed-out image still lists its platforms in the manifest
             # list, and only fetching the child shows that it is gone.
             - name: Log in to the Container registry
-              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   registry: ghcr.io
                   username: ${{ github.actor }}
